@@ -3,4 +3,4 @@ import App from "./App";
 import "./index.css";
 import "./lib/supabase";
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")).render(<App />);
