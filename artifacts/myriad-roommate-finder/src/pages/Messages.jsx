@@ -5,8 +5,10 @@ export default function Messages() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [myId, setMyId] = useState(null)
+  const myIdRef = useRef(null)
   const [conversations, setConversations] = useState([])
   const [activeConvo, setActiveConvo] = useState(null)
+  const activeConvoRef = useRef(null)
   const [messages, setMessages] = useState([])
   const [messagesLoading, setMessagesLoading] = useState(false)
   const [newMessage, setNewMessage] = useState('')
@@ -33,6 +35,7 @@ export default function Messages() {
       if (userError) throw userError
       if (!user) throw new Error('You must be logged in to view messages.')
       setMyId(user.id)
+      myIdRef.current = user.id
 
       const { data: sentInterests, error: sentError } = await supabase
         .from('interests')
@@ -107,16 +110,19 @@ export default function Messages() {
     }
 
     setActiveConvo(partner)
+    activeConvoRef.current = partner
     setMessages([])
     setMessagesLoading(true)
+
+    const currentMyId = myIdRef.current
 
     try {
       const { data, error: msgsError } = await supabase
         .from('messages')
         .select('id, sender_id, receiver_id, content, created_at')
         .or(
-          `and(sender_id.eq.${myId},receiver_id.eq.${partner.id}),` +
-          `and(sender_id.eq.${partner.id},receiver_id.eq.${myId})`
+          `and(sender_id.eq.${currentMyId},receiver_id.eq.${partner.id}),` +
+          `and(sender_id.eq.${partner.id},receiver_id.eq.${currentMyId})`
         )
         .order('created_at', { ascending: true })
       if (msgsError) throw msgsError
@@ -127,20 +133,24 @@ export default function Messages() {
       setMessagesLoading(false)
     }
 
+    // No server-side filter — requires REPLICA IDENTITY FULL which may not be set.
+    // RLS already restricts events to messages where the user is sender or receiver.
+    // We filter to the active conversation on the client side instead.
     const channel = supabase
-      .channel(`convo-${myId}-${partner.id}`)
+      .channel(`messages-${currentMyId}`)
       .on(
         'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'messages',
-          filter: `receiver_id=eq.${myId}`,
-        },
+        { event: 'INSERT', schema: 'public', table: 'messages' },
         (payload) => {
           const msg = payload.new
-          if (msg.sender_id === partner.id) {
-            setMessages((prev) => [...prev, msg])
+          const convo = activeConvoRef.current
+          if (!convo) return
+          // Only add if it's an incoming message in the open conversation
+          if (msg.sender_id === convo.id && msg.receiver_id === myIdRef.current) {
+            setMessages((prev) => {
+              if (prev.some((m) => m.id === msg.id)) return prev
+              return [...prev, msg]
+            })
           }
         }
       )
@@ -282,11 +292,14 @@ export default function Messages() {
                   </p>
                 ) : (
                   messages.map((msg) => {
-                    const isMe = msg.sender_id === myId
+                    const isMe = msg.sender_id === myIdRef.current
                     return (
-                      <div key={msg.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
-                        <div className={`max-w-xs lg:max-w-sm ${isMe ? 'items-end' : 'items-start'} flex flex-col gap-1`}>
-                          <div className={`px-3.5 py-2 rounded-2xl text-sm ${
+                      <div
+                        key={msg.id}
+                        className={`flex w-full ${isMe ? 'justify-end' : 'justify-start'}`}
+                      >
+                        <div className={`flex flex-col gap-1 max-w-[72%] ${isMe ? 'items-end' : 'items-start'}`}>
+                          <div className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed break-words ${
                             isMe
                               ? 'bg-gray-900 text-white rounded-br-sm'
                               : 'bg-white border border-gray-200 text-gray-800 rounded-bl-sm'
