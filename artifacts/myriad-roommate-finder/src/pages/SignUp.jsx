@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import supabase from '../lib/supabase'
 
 export default function SignUp() {
@@ -171,6 +171,13 @@ export default function SignUp() {
             {loading ? 'Creating account...' : 'Create account'}
           </button>
         </form>
+
+        <p className="text-sm text-gray-400 text-center mt-6">
+          Already have an account?{' '}
+          <Link to="/login" className="text-gray-900 font-medium hover:underline">
+            Log in
+          </Link>
+        </p>
       </div>
     </div>
   )
