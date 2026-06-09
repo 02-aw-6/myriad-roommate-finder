@@ -1,3 +1,332 @@
+import { useState, useEffect, useRef } from 'react'
+import supabase from '../lib/supabase'
+
 export default function Messages() {
-  return <div>Messages</div>
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [myId, setMyId] = useState(null)
+  const [conversations, setConversations] = useState([])
+  const [activeConvo, setActiveConvo] = useState(null)
+  const [messages, setMessages] = useState([])
+  const [messagesLoading, setMessagesLoading] = useState(false)
+  const [newMessage, setNewMessage] = useState('')
+  const [sending, setSending] = useState(false)
+  const bottomRef = useRef(null)
+  const channelRef = useRef(null)
+
+  useEffect(() => {
+    loadConversations()
+    return () => {
+      if (channelRef.current) supabase.removeChannel(channelRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
+
+  async function loadConversations() {
+    setLoading(true)
+    setError('')
+    try {
+      const { data: { user }, error: userError } = await supabase.auth.getUser()
+      if (userError) throw userError
+      if (!user) throw new Error('You must be logged in to view messages.')
+      setMyId(user.id)
+
+      const { data: sentInterests, error: sentError } = await supabase
+        .from('interests')
+        .select('receiver_id')
+        .eq('sender_id', user.id)
+      if (sentError) throw sentError
+
+      const sentToIds = sentInterests.map((r) => r.receiver_id)
+      if (sentToIds.length === 0) {
+        setConversations([])
+        setLoading(false)
+        return
+      }
+
+      const { data: mutualInterests, error: mutualError } = await supabase
+        .from('interests')
+        .select('sender_id')
+        .eq('receiver_id', user.id)
+        .in('sender_id', sentToIds)
+      if (mutualError) throw mutualError
+
+      const mutualIds = mutualInterests.map((r) => r.sender_id)
+      if (mutualIds.length === 0) {
+        setConversations([])
+        setLoading(false)
+        return
+      }
+
+      const { data: profiles, error: profilesError } = await supabase
+        .from('profiles')
+        .select('id, name, major, year')
+        .in('id', mutualIds)
+      if (profilesError) throw profilesError
+
+      const convosWithLastMessage = await Promise.all(
+        profiles.map(async (profile) => {
+          const { data: lastMsgs } = await supabase
+            .from('messages')
+            .select('content, created_at, sender_id')
+            .or(
+              `and(sender_id.eq.${user.id},receiver_id.eq.${profile.id}),` +
+              `and(sender_id.eq.${profile.id},receiver_id.eq.${user.id})`
+            )
+            .order('created_at', { ascending: false })
+            .limit(1)
+          return {
+            ...profile,
+            lastMessage: lastMsgs?.[0] || null,
+          }
+        })
+      )
+
+      convosWithLastMessage.sort((a, b) => {
+        if (!a.lastMessage && !b.lastMessage) return 0
+        if (!a.lastMessage) return 1
+        if (!b.lastMessage) return -1
+        return new Date(b.lastMessage.created_at) - new Date(a.lastMessage.created_at)
+      })
+
+      setConversations(convosWithLastMessage)
+    } catch (err) {
+      setError(err.message || 'Failed to load conversations.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function openConversation(partner) {
+    if (channelRef.current) {
+      supabase.removeChannel(channelRef.current)
+      channelRef.current = null
+    }
+
+    setActiveConvo(partner)
+    setMessages([])
+    setMessagesLoading(true)
+
+    try {
+      const { data, error: msgsError } = await supabase
+        .from('messages')
+        .select('id, sender_id, receiver_id, content, created_at')
+        .or(
+          `and(sender_id.eq.${myId},receiver_id.eq.${partner.id}),` +
+          `and(sender_id.eq.${partner.id},receiver_id.eq.${myId})`
+        )
+        .order('created_at', { ascending: true })
+      if (msgsError) throw msgsError
+      setMessages(data || [])
+    } catch (_) {
+      setMessages([])
+    } finally {
+      setMessagesLoading(false)
+    }
+
+    const channel = supabase
+      .channel(`convo-${myId}-${partner.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages',
+          filter: `receiver_id=eq.${myId}`,
+        },
+        (payload) => {
+          const msg = payload.new
+          if (msg.sender_id === partner.id) {
+            setMessages((prev) => [...prev, msg])
+          }
+        }
+      )
+      .subscribe()
+
+    channelRef.current = channel
+  }
+
+  async function handleSend(e) {
+    e.preventDefault()
+    const content = newMessage.trim()
+    if (!content || !activeConvo || sending) return
+
+    setSending(true)
+    setNewMessage('')
+    try {
+      const { data, error: sendError } = await supabase
+        .from('messages')
+        .insert({
+          sender_id: myId,
+          receiver_id: activeConvo.id,
+          content,
+        })
+        .select('id, sender_id, receiver_id, content, created_at')
+        .single()
+      if (sendError) throw sendError
+      setMessages((prev) => [...prev, data])
+
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeConvo.id
+            ? { ...c, lastMessage: { content, created_at: new Date().toISOString(), sender_id: myId } }
+            : c
+        )
+      )
+    } catch (_) {
+      setNewMessage(content)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  function formatTime(ts) {
+    if (!ts) return ''
+    const d = new Date(ts)
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <p className="text-sm text-gray-400">Loading messages...</p>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+        <p className="text-sm text-red-500 bg-red-50 border border-red-200 rounded-lg px-4 py-3">{error}</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="h-screen flex flex-col bg-gray-50">
+      <div className="flex flex-1 overflow-hidden max-w-5xl mx-auto w-full">
+
+        {/* Sidebar */}
+        <div className={`w-72 shrink-0 border-r border-gray-200 bg-white flex flex-col ${activeConvo ? 'hidden sm:flex' : 'flex'}`}>
+          <div className="px-4 py-4 border-b border-gray-100">
+            <h1 className="text-base font-semibold text-gray-900">Messages</h1>
+          </div>
+
+          {conversations.length === 0 ? (
+            <div className="flex-1 flex items-center justify-center px-6 text-center">
+              <p className="text-sm text-gray-400 leading-relaxed">
+                No conversations yet — express interest in someone to start chatting
+              </p>
+            </div>
+          ) : (
+            <div className="flex-1 overflow-y-auto">
+              {conversations.map((convo) => (
+                <button
+                  key={convo.id}
+                  onClick={() => openConversation(convo)}
+                  className={`w-full text-left px-4 py-3.5 border-b border-gray-50 hover:bg-gray-50 transition-colors ${
+                    activeConvo?.id === convo.id ? 'bg-gray-50' : ''
+                  }`}
+                >
+                  <p className="text-sm font-medium text-gray-900">{convo.name}</p>
+                  {convo.lastMessage ? (
+                    <p className="text-xs text-gray-400 mt-0.5 truncate">
+                      {convo.lastMessage.sender_id === myId ? 'You: ' : ''}
+                      {convo.lastMessage.content}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-gray-300 mt-0.5">No messages yet</p>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Chat panel */}
+        <div className={`flex-1 flex flex-col ${activeConvo ? 'flex' : 'hidden sm:flex'}`}>
+          {!activeConvo ? (
+            <div className="flex-1 flex items-center justify-center">
+              <p className="text-sm text-gray-300">Select a conversation</p>
+            </div>
+          ) : (
+            <>
+              {/* Chat header */}
+              <div className="px-4 py-3.5 border-b border-gray-200 bg-white flex items-center gap-3">
+                <button
+                  onClick={() => setActiveConvo(null)}
+                  className="sm:hidden text-gray-400 hover:text-gray-600 text-sm"
+                >
+                  ←
+                </button>
+                <div>
+                  <p className="text-sm font-semibold text-gray-900">{activeConvo.name}</p>
+                  {(activeConvo.major || activeConvo.year) && (
+                    <p className="text-xs text-gray-400">
+                      {[activeConvo.major, activeConvo.year].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Messages */}
+              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
+                {messagesLoading ? (
+                  <p className="text-xs text-gray-400 text-center">Loading messages...</p>
+                ) : messages.length === 0 ? (
+                  <p className="text-xs text-gray-400 text-center">
+                    No messages yet. Say hello!
+                  </p>
+                ) : (
+                  messages.map((msg) => {
+                    const isMe = msg.sender_id === myId
+                    return (
+                      <div key={msg.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
+                        <div className={`max-w-xs lg:max-w-sm ${isMe ? 'items-end' : 'items-start'} flex flex-col gap-1`}>
+                          <div className={`px-3.5 py-2 rounded-2xl text-sm ${
+                            isMe
+                              ? 'bg-gray-900 text-white rounded-br-sm'
+                              : 'bg-white border border-gray-200 text-gray-800 rounded-bl-sm'
+                          }`}>
+                            {msg.content}
+                          </div>
+                          <p className="text-xs text-gray-400 px-1">{formatTime(msg.created_at)}</p>
+                        </div>
+                      </div>
+                    )
+                  })
+                )}
+                <div ref={bottomRef} />
+              </div>
+
+              {/* Input */}
+              <form
+                onSubmit={handleSend}
+                className="px-4 py-3 border-t border-gray-200 bg-white flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={newMessage}
+                  onChange={(e) => setNewMessage(e.target.value)}
+                  placeholder="Type a message..."
+                  className="flex-1 border border-gray-200 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300"
+                  autoComplete="off"
+                />
+                <button
+                  type="submit"
+                  disabled={!newMessage.trim() || sending}
+                  className="px-4 py-2 bg-gray-900 text-white text-sm font-medium rounded-xl hover:bg-gray-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Send
+                </button>
+              </form>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
 }
