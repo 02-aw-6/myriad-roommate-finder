@@ -115,10 +115,23 @@ export default function Browse() {
     )
   }
 
+  async function handleLogout() {
+    await supabase.auth.signOut()
+    navigate('/signup')
+  }
+
   return (
     <div className="min-h-screen bg-gray-50 px-4 py-8">
       <div className="max-w-2xl mx-auto">
-        <h1 className="text-2xl font-semibold text-gray-900 mb-1">Find a roommate</h1>
+        <div className="flex items-start justify-between mb-1">
+          <h1 className="text-2xl font-semibold text-gray-900">Find a roommate</h1>
+          <button
+            onClick={handleLogout}
+            className="text-xs text-gray-400 hover:text-gray-600 border border-gray-200 rounded-lg px-2.5 py-1 transition-colors"
+          >
+            Log out
+          </button>
+        </div>
         <p className="text-sm text-gray-400 mb-6">{profiles.length} profile{profiles.length !== 1 ? 's' : ''} matched</p>
 
         {profiles.length === 0 ? (
