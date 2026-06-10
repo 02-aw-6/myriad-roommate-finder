@@ -15,15 +15,19 @@ export default function Messages() {
   const [sending, setSending] = useState(false)
   const bottomRef = useRef(null)
   const channelRef = useRef(null)
+  const pollIntervalRef = useRef(null)
+  const messagesRef = useRef([])
 
   useEffect(() => {
     loadConversations()
     return () => {
       if (channelRef.current) supabase.removeChannel(channelRef.current)
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current)
     }
   }, [])
 
   useEffect(() => {
+    messagesRef.current = messages
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
@@ -103,15 +107,57 @@ export default function Messages() {
     }
   }
 
+  function startPolling(partnerId) {
+    if (pollIntervalRef.current) clearInterval(pollIntervalRef.current)
+
+    pollIntervalRef.current = setInterval(async () => {
+      const currentMyId = myIdRef.current
+      const convo = activeConvoRef.current
+      if (!currentMyId || !convo || convo.id !== partnerId) return
+
+      try {
+        const { data } = await supabase
+          .from('messages')
+          .select('id, sender_id, receiver_id, content, created_at')
+          .or(
+            `and(sender_id.eq.${currentMyId},receiver_id.eq.${partnerId}),` +
+            `and(sender_id.eq.${partnerId},receiver_id.eq.${currentMyId})`
+          )
+          .order('created_at', { ascending: true })
+
+        if (!data) return
+        const existing = messagesRef.current
+        const existingIds = new Set(existing.map((m) => m.id))
+        const newMsgs = data.filter((m) => !existingIds.has(m.id))
+        if (newMsgs.length > 0) {
+          setMessages((prev) => [...prev, ...newMsgs])
+          const latest = newMsgs[newMsgs.length - 1]
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === partnerId
+                ? { ...c, lastMessage: { content: latest.content, created_at: latest.created_at, sender_id: latest.sender_id } }
+                : c
+            )
+          )
+        }
+      } catch (_) {}
+    }, 3000)
+  }
+
   async function openConversation(partner) {
     if (channelRef.current) {
       supabase.removeChannel(channelRef.current)
       channelRef.current = null
     }
+    if (pollIntervalRef.current) {
+      clearInterval(pollIntervalRef.current)
+      pollIntervalRef.current = null
+    }
 
     setActiveConvo(partner)
     activeConvoRef.current = partner
     setMessages([])
+    messagesRef.current = []
     setMessagesLoading(true)
 
     const currentMyId = myIdRef.current
@@ -133,9 +179,7 @@ export default function Messages() {
       setMessagesLoading(false)
     }
 
-    // No server-side filter — requires REPLICA IDENTITY FULL which may not be set.
-    // RLS already restricts events to messages where the user is sender or receiver.
-    // We filter to the active conversation on the client side instead.
+    // Realtime subscription (works if REPLICA IDENTITY FULL is set on messages table)
     const channel = supabase
       .channel(`messages-${currentMyId}`)
       .on(
@@ -145,7 +189,6 @@ export default function Messages() {
           const msg = payload.new
           const convo = activeConvoRef.current
           if (!convo) return
-          // Only add if it's an incoming message in the open conversation
           if (msg.sender_id === convo.id && msg.receiver_id === myIdRef.current) {
             setMessages((prev) => {
               if (prev.some((m) => m.id === msg.id)) return prev
@@ -155,8 +198,10 @@ export default function Messages() {
         }
       )
       .subscribe()
-
     channelRef.current = channel
+
+    // Polling fallback — catches messages if realtime doesn't fire
+    startPolling(partner.id)
   }
 
   async function handleSend(e) {
