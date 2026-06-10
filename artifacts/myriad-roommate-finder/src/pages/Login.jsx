@@ -24,57 +24,67 @@ export default function Login() {
     }
   }
 
+  const inputClass = "w-full bg-[#2C2C2E] border border-[#3A3A3C] text-white placeholder-[#8E8E93] rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#C0392B] transition-colors"
+  const labelClass = "block text-xs font-semibold text-[#8E8E93] uppercase tracking-wide mb-2"
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-      <div className="w-full max-w-sm">
-        <h1 className="text-2xl font-semibold text-gray-900 mb-1">Welcome back</h1>
-        <p className="text-sm text-gray-400 mb-8">Log in to your Myriad account</p>
+    <div className="min-h-screen bg-[#1C1C1E] flex items-center justify-center px-4">
+      <div className="w-full max-w-sm animate-scale-in">
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              autoComplete="email"
-              placeholder="you@example.com"
-              className="w-full border border-gray-200 rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300"
-            />
-          </div>
+        <div className="mb-8">
+          <p className="text-[#C0392B] text-sm font-semibold mb-2">Myriad</p>
+          <h1 className="text-3xl font-bold text-white mb-1">Welcome back</h1>
+          <p className="text-[#8E8E93] text-sm">Log in to your account</p>
+        </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              autoComplete="current-password"
-              placeholder="••••••••"
-              className="w-full border border-gray-200 rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300"
-            />
-          </div>
+        <div className="bg-[#2C2C2E] border border-[#3A3A3C] rounded-2xl p-7">
+          <form onSubmit={handleSubmit} className="space-y-5">
 
-          {error && (
-            <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
-              {error}
-            </p>
-          )}
+            <div>
+              <label className={labelClass}>Email</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                autoComplete="email"
+                placeholder="you@example.com"
+                className={inputClass}
+              />
+            </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-gray-900 text-white py-2.5 rounded-lg text-sm font-medium hover:bg-gray-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {loading ? 'Logging in...' : 'Log in'}
-          </button>
-        </form>
+            <div>
+              <label className={labelClass}>Password</label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                autoComplete="current-password"
+                placeholder="••••••••"
+                className={inputClass}
+              />
+            </div>
 
-        <p className="text-sm text-gray-400 text-center mt-6">
+            {error && (
+              <div className="bg-[#C0392B]/10 border border-[#C0392B]/30 rounded-xl px-4 py-3">
+                <p className="text-sm text-[#C0392B]">{error}</p>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="btn-press w-full bg-[#C0392B] hover:bg-[#a93226] text-white py-3.5 rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {loading ? 'Logging in…' : 'Log in'}
+            </button>
+          </form>
+        </div>
+
+        <p className="text-sm text-[#8E8E93] text-center mt-5">
           Don't have an account?{' '}
-          <Link to="/signup" className="text-gray-900 font-medium hover:underline">
+          <Link to="/signup" className="text-white font-semibold hover:text-[#C0392B] transition-colors">
             Sign up
           </Link>
         </p>

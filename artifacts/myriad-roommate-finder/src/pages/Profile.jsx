@@ -41,13 +41,11 @@ const CATEGORY_PREFIXES = {
   interests: 'Interests',
 }
 
-function breakdownExplanation(item, myAnswers) {
+function breakdownExplanation(item) {
   const { category, match, myValue, theirValue } = item
-
   const key = Object.keys(CATEGORY_PREFIXES).find(
     (k) => CATEGORY_PREFIXES[k] === category
   )
-
   if (key === 'interests') {
     const mine = Array.isArray(myValue) ? myValue : []
     const theirs = Array.isArray(theirValue) ? theirValue : []
@@ -56,31 +54,32 @@ function breakdownExplanation(item, myAnswers) {
     if (match === 'half') return `${shared} shared interest${shared === 1 ? '' : 's'}`
     return 'No shared interests'
   }
-
   const labels = VALUE_LABELS[key] || {}
   const myLabel = labels[myValue] || myValue
   const theirLabel = labels[theirValue] || theirValue
-
   if (match === 'full') return `You both — ${myLabel}`
   if (match === 'half') return `You: ${myLabel} · Them: ${theirLabel}`
   return `${myLabel} vs ${theirLabel}`
 }
 
 function BreakdownIcon({ match }) {
-  if (match === 'full') {
-    return <span className="text-green-500 font-bold text-base">✓</span>
-  }
-  if (match === 'half') {
-    return <span className="text-yellow-500 font-bold text-base">⚠</span>
-  }
-  return <span className="text-red-400 font-bold text-base">✗</span>
+  if (match === 'full') return <span className="text-sm" style={{ color: '#4ade80' }}>✓</span>
+  if (match === 'half') return <span className="text-sm" style={{ color: '#facc15' }}>⚠</span>
+  return <span className="text-sm" style={{ color: '#f87171' }}>✗</span>
 }
 
 function scoreColor(score) {
-  if (score >= 80) return 'text-green-600'
-  if (score >= 60) return 'text-blue-600'
-  if (score >= 40) return 'text-yellow-500'
-  return 'text-red-500'
+  if (score >= 80) return '#4ade80'
+  if (score >= 60) return '#60a5fa'
+  if (score >= 40) return '#facc15'
+  return '#f87171'
+}
+
+function scoreBarColor(score) {
+  if (score >= 80) return '#22c55e'
+  if (score >= 60) return '#3b82f6'
+  if (score >= 40) return '#eab308'
+  return '#ef4444'
 }
 
 export default function Profile() {
@@ -116,26 +115,10 @@ export default function Profile() {
         { data: theirAnswers, error: theirAnswersError },
         { data: myAnswers, error: myAnswersError },
       ] = await Promise.all([
-        supabase
-          .from('profiles')
-          .select('id, name, major, year, profile_type, gender, bio, avatar_url')
-          .eq('id', id)
-          .single(),
-        supabase
-          .from('profiles')
-          .select('id, gender, profile_type')
-          .eq('id', user.id)
-          .single(),
-        supabase
-          .from('questionnaire_answers')
-          .select('sleep_schedule, cleanliness, social_personality, study_location, sharing_attitude, interests')
-          .eq('user_id', id)
-          .single(),
-        supabase
-          .from('questionnaire_answers')
-          .select('sleep_schedule, cleanliness, social_personality, study_location, sharing_attitude, interests')
-          .eq('user_id', user.id)
-          .single(),
+        supabase.from('profiles').select('id, name, major, year, profile_type, gender, bio, avatar_url').eq('id', id).single(),
+        supabase.from('profiles').select('id, gender, profile_type').eq('id', user.id).single(),
+        supabase.from('questionnaire_answers').select('sleep_schedule, cleanliness, social_personality, study_location, sharing_attitude, interests').eq('user_id', id).single(),
+        supabase.from('questionnaire_answers').select('sleep_schedule, cleanliness, social_personality, study_location, sharing_attitude, interests').eq('user_id', user.id).single(),
       ])
 
       if (profileError) throw profileError
@@ -152,10 +135,7 @@ export default function Profile() {
 
       if (theirProfile.profile_type === 'has_room') {
         const { data: listing } = await supabase
-          .from('room_listings')
-          .select('floor, photo_urls')
-          .eq('user_id', id)
-          .single()
+          .from('room_listings').select('floor, photo_urls').eq('user_id', id).single()
         setRoomListing(listing)
       }
     } catch (err) {
@@ -168,26 +148,28 @@ export default function Profile() {
   async function handleInterested() {
     if (interested || !myUserId) return
     try {
-      await supabase.from('interests').insert({
-        sender_id: myUserId,
-        receiver_id: id,
-      })
+      await supabase.from('interests').insert({ sender_id: myUserId, receiver_id: id })
       setInterested(true)
     } catch (_) {}
   }
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <p className="text-sm text-gray-400">Loading profile...</p>
+      <div className="min-h-screen bg-[#1C1C1E] flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-6 h-6 rounded-full border-2 border-[#C0392B] border-t-transparent animate-spin" />
+          <p className="text-sm text-[#8E8E93]">Loading profile…</p>
+        </div>
       </div>
     )
   }
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-        <p className="text-sm text-red-500 bg-red-50 border border-red-200 rounded-lg px-4 py-3">{error}</p>
+      <div className="min-h-screen bg-[#1C1C1E] flex items-center justify-center px-4">
+        <div className="bg-[#C0392B]/10 border border-[#C0392B]/30 rounded-2xl px-6 py-4 max-w-sm">
+          <p className="text-sm text-[#C0392B]">{error}</p>
+        </div>
       </div>
     )
   }
@@ -195,47 +177,56 @@ export default function Profile() {
   const sharedInterests = theirInterests.filter((t) => myInterests.includes(t))
 
   return (
-    <div className="min-h-screen bg-gray-50 px-4 py-8">
+    <div className="min-h-screen bg-[#1C1C1E] px-4 py-8">
       <div className="max-w-xl mx-auto space-y-4">
 
-        {/* Top section */}
-        <div className="bg-white rounded-2xl border border-gray-200 p-6">
-          <div className="flex items-start justify-between gap-3 mb-1">
-            <h1 className="text-xl font-semibold text-gray-900">{profile.name}</h1>
-            <span className={`text-xs px-2 py-0.5 rounded-full font-medium shrink-0 ${
+        {/* Back button */}
+        <button
+          onClick={() => navigate('/browse')}
+          className="btn-press flex items-center gap-2 text-sm text-[#8E8E93] hover:text-white transition-colors animate-fade-in"
+        >
+          ← Back to browse
+        </button>
+
+        {/* Profile card */}
+        <div className="animate-fade-in stagger-1 bg-[#2C2C2E] border border-[#3A3A3C] rounded-2xl p-6">
+          <div className="flex items-start justify-between gap-3 mb-3">
+            <h1 className="text-xl font-bold text-white">{profile.name}</h1>
+            <span className={`text-xs px-2.5 py-1 rounded-xl font-semibold shrink-0 ${
               profile.profile_type === 'has_room'
-                ? 'bg-blue-50 text-blue-700'
-                : 'bg-purple-50 text-purple-700'
+                ? 'bg-blue-500/15 text-blue-400'
+                : 'bg-purple-500/15 text-purple-400'
             }`}>
               {profile.profile_type === 'has_room' ? 'Has a room' : 'Looking for a room'}
             </span>
           </div>
 
           {(profile.major || profile.year) && (
-            <p className="text-sm text-gray-400 mb-4">
+            <p className="text-sm text-[#8E8E93] mb-4">
               {[profile.major, profile.year].filter(Boolean).join(' · ')}
             </p>
           )}
 
           {profile.profile_type === 'looking_for_room' && profile.bio && (
-            <p className="text-sm text-gray-600 leading-relaxed">{profile.bio}</p>
+            <p className="text-sm text-[#8E8E93] leading-relaxed">{profile.bio}</p>
           )}
 
           {profile.profile_type === 'has_room' && roomListing && (
-            <div className="mt-3 space-y-2">
+            <div className="mt-3 space-y-3">
               {roomListing.floor && (
-                <p className="text-sm text-gray-500">
-                  <span className="font-medium text-gray-700">Floor:</span> {roomListing.floor}
-                </p>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-[#8E8E93] font-semibold uppercase tracking-wide">Floor</span>
+                  <span className="text-sm text-white">{roomListing.floor}</span>
+                </div>
               )}
               {roomListing.photo_urls && roomListing.photo_urls.length > 0 && (
-                <div className="flex gap-2 mt-2 overflow-x-auto">
+                <div className="flex gap-2 overflow-x-auto pb-1">
                   {roomListing.photo_urls.map((url, i) => (
                     <img
                       key={i}
                       src={url}
                       alt={`Room photo ${i + 1}`}
-                      className="w-32 h-24 object-cover rounded-xl shrink-0"
+                      className="w-36 h-24 object-cover rounded-xl shrink-0"
                     />
                   ))}
                 </div>
@@ -244,34 +235,42 @@ export default function Profile() {
           )}
         </div>
 
-        {/* Compatibility section */}
+        {/* Compatibility card */}
         {compatibility && (
-          <div className="bg-white rounded-2xl border border-gray-200 p-6">
+          <div className="animate-fade-in stagger-2 bg-[#2C2C2E] border border-[#3A3A3C] rounded-2xl p-6">
             <div className="flex items-center gap-4 mb-5">
-              <p className={`text-5xl font-bold ${scoreColor(compatibility.score)}`}>
+              <p className="text-5xl font-bold leading-none" style={{ color: scoreColor(compatibility.score) }}>
                 {compatibility.score}%
               </p>
               <div>
-                <p className="text-base font-semibold text-gray-900">
+                <p className="text-base font-bold text-white">
                   {getMatchLabel(compatibility.score)}
                 </p>
-                <p className="text-xs text-gray-400">compatibility score</p>
+                <p className="text-xs text-[#8E8E93]">compatibility score</p>
               </div>
             </div>
 
-            <div className="space-y-3">
+            {/* Score bar */}
+            <div className="w-full bg-[#3A3A3C] rounded-full h-1.5 mb-6 overflow-hidden">
+              <div
+                className="h-full rounded-full transition-all duration-700"
+                style={{ width: `${compatibility.score}%`, backgroundColor: scoreBarColor(compatibility.score) }}
+              />
+            </div>
+
+            <div className="space-y-4">
               {compatibility.breakdown.map((item) => (
                 <div key={item.category} className="flex items-start gap-3">
                   <div className="mt-0.5 w-5 shrink-0 text-center">
                     <BreakdownIcon match={item.match} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-800">{item.category}</p>
-                    <p className="text-xs text-gray-400 mt-0.5">
+                    <p className="text-sm font-semibold text-white">{item.category}</p>
+                    <p className="text-xs text-[#8E8E93] mt-0.5">
                       {breakdownExplanation(item)}
                     </p>
                   </div>
-                  <p className="text-xs text-gray-400 shrink-0 mt-0.5">
+                  <p className="text-xs text-[#8E8E93] shrink-0 mt-0.5 font-medium">
                     {item.points}/{item.weight}
                   </p>
                 </div>
@@ -280,26 +279,29 @@ export default function Profile() {
           </div>
         )}
 
-        {/* Interests section */}
+        {/* Interests card */}
         {theirInterests.length > 0 && (
-          <div className="bg-white rounded-2xl border border-gray-200 p-6">
-            <h2 className="text-sm font-semibold text-gray-700 mb-3">Interests</h2>
+          <div className="animate-fade-in stagger-3 bg-[#2C2C2E] border border-[#3A3A3C] rounded-2xl p-6">
+            <h2 className="text-xs font-semibold text-[#8E8E93] uppercase tracking-widest mb-4">Interests</h2>
             <div className="flex flex-wrap gap-2">
-              {theirInterests.map((tag) => (
-                <span
-                  key={tag}
-                  className={`text-xs px-3 py-1 rounded-full border font-medium ${
-                    sharedInterests.includes(tag)
-                      ? 'bg-green-50 text-green-700 border-green-200'
-                      : 'bg-gray-50 text-gray-500 border-gray-200'
-                  }`}
-                >
-                  {tag}
-                </span>
-              ))}
+              {theirInterests.map((tag) => {
+                const shared = sharedInterests.includes(tag)
+                return (
+                  <span
+                    key={tag}
+                    className={`text-xs px-3 py-1.5 rounded-xl font-medium border ${
+                      shared
+                        ? 'bg-[#22c55e]/15 text-[#4ade80] border-[#22c55e]/30'
+                        : 'bg-[#3A3A3C] text-[#8E8E93] border-transparent'
+                    }`}
+                  >
+                    {tag}
+                  </span>
+                )
+              })}
             </div>
             {sharedInterests.length > 0 && (
-              <p className="text-xs text-green-600 mt-3">
+              <p className="text-xs mt-3" style={{ color: '#4ade80' }}>
                 ✓ {sharedInterests.length} interest{sharedInterests.length !== 1 ? 's' : ''} in common
               </p>
             )}
@@ -307,20 +309,20 @@ export default function Profile() {
         )}
 
         {/* Action buttons */}
-        <div className="flex gap-3 pb-4">
+        <div className="animate-fade-in stagger-4 flex gap-3 pb-4">
           <button
             onClick={() => navigate('/browse')}
-            className="flex-1 py-2.5 rounded-xl text-sm font-medium border border-gray-200 text-gray-600 bg-white hover:bg-gray-50 transition-colors"
+            className="btn-press flex-1 py-3 rounded-2xl text-sm font-semibold border border-[#3A3A3C] text-[#8E8E93] hover:border-[#8E8E93] hover:text-white transition-all"
           >
             ← Back
           </button>
           <button
             onClick={handleInterested}
             disabled={interested}
-            className={`flex-1 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+            className={`btn-press flex-1 py-3 rounded-2xl text-sm font-bold transition-all ${
               interested
-                ? 'bg-green-600 text-white cursor-default'
-                : 'bg-gray-900 text-white hover:bg-gray-700'
+                ? 'bg-[#22c55e]/20 text-[#4ade80] cursor-default border border-[#22c55e]/30'
+                : 'bg-[#C0392B] hover:bg-[#a93226] text-white'
             }`}
           >
             {interested ? '✓ Interested' : 'Interested'}
