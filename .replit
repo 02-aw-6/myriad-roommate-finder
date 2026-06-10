@@ -14,6 +14,7 @@ runButton = "Project"
 [agent]
 stack = "PNPM_WORKSPACE"
 expertMode = true
+integrations = ["github:1.0.0"]
 
 [postMerge]
 path = "scripts/post-merge.sh"
@@ -33,3 +34,6 @@ externalPort = 3000
 
 [objectStorage]
 defaultBucketID = "replit-objstore-dcbc7718-ead1-42bd-bcb9-949a9070cb2f"
+
+[nix]
+channel = "stable-25_05"
