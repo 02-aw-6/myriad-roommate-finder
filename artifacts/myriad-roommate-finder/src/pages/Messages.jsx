@@ -7,21 +7,42 @@ export default function Messages() {
   const [myId, setMyId] = useState(null)
   const [myProfileType, setMyProfileType] = useState(null)
   const myIdRef = useRef(null)
+
   const [conversations, setConversations] = useState([])
+  const conversationsRef = useRef([])
   const [activeConvo, setActiveConvo] = useState(null)
   const activeConvoRef = useRef(null)
+
   const [messages, setMessages] = useState([])
   const [messagesLoading, setMessagesLoading] = useState(false)
   const [newMessage, setNewMessage] = useState('')
   const [sending, setSending] = useState(false)
-  const [confirmedIds, setConfirmedIds] = useState(new Set())
+
+  // { [partnerId]: { id, status, iAmUser1 } | null }
+  const [matchByPartner, setMatchByPartner] = useState({})
+  const matchByPartnerRef = useRef({})
+
+  // Incoming request popup from the other side
+  const [incomingRequest, setIncomingRequest] = useState(null)
+  // { matchId, partnerId, partnerName }
+  const incomingRequestRef = useRef(null)
+
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false)
   const [confirmLoading, setConfirmLoading] = useState(false)
-  const [confirmSuccess, setConfirmSuccess] = useState(false)
+
   const bottomRef = useRef(null)
   const channelRef = useRef(null)
   const pollIntervalRef = useRef(null)
   const messagesRef = useRef([])
+
+  // Keep refs in sync with state
+  useEffect(() => { conversationsRef.current = conversations }, [conversations])
+  useEffect(() => { matchByPartnerRef.current = matchByPartner }, [matchByPartner])
+  useEffect(() => { incomingRequestRef.current = incomingRequest }, [incomingRequest])
+  useEffect(() => {
+    messagesRef.current = messages
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
 
   useEffect(() => {
     loadConversations()
@@ -30,11 +51,6 @@ export default function Messages() {
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current)
     }
   }, [])
-
-  useEffect(() => {
-    messagesRef.current = messages
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
 
   async function loadConversations() {
     setLoading(true)
@@ -97,10 +113,7 @@ export default function Messages() {
             )
             .order('created_at', { ascending: false })
             .limit(1)
-          return {
-            ...profile,
-            lastMessage: lastMsgs?.[0] || null,
-          }
+          return { ...profile, lastMessage: lastMsgs?.[0] || null }
         })
       )
 
@@ -119,40 +132,96 @@ export default function Messages() {
     }
   }
 
+  async function fetchMatchStatus(partnerId) {
+    const currentMyId = myIdRef.current
+    if (!currentMyId || !partnerId) return null
+    const { data } = await supabase
+      .from('matches')
+      .select('id, status, user1_id, user2_id')
+      .or(
+        `and(user1_id.eq.${currentMyId},user2_id.eq.${partnerId}),` +
+        `and(user1_id.eq.${partnerId},user2_id.eq.${currentMyId})`
+      )
+      .maybeSingle()
+    return data
+      ? { id: data.id, status: data.status, iAmUser1: data.user1_id === currentMyId }
+      : null
+  }
+
   function startPolling(partnerId) {
     if (pollIntervalRef.current) clearInterval(pollIntervalRef.current)
 
     pollIntervalRef.current = setInterval(async () => {
       const currentMyId = myIdRef.current
       const convo = activeConvoRef.current
-      if (!currentMyId || !convo || convo.id !== partnerId) return
+      if (!currentMyId) return
 
-      try {
-        const { data } = await supabase
-          .from('messages')
-          .select('id, sender_id, receiver_id, content, created_at')
-          .or(
-            `and(sender_id.eq.${currentMyId},receiver_id.eq.${partnerId}),` +
-            `and(sender_id.eq.${partnerId},receiver_id.eq.${currentMyId})`
-          )
-          .order('created_at', { ascending: true })
-
-        if (!data) return
-        const existing = messagesRef.current
-        const existingIds = new Set(existing.map((m) => m.id))
-        const newMsgs = data.filter((m) => !existingIds.has(m.id))
-        if (newMsgs.length > 0) {
-          setMessages((prev) => [...prev, ...newMsgs])
-          const latest = newMsgs[newMsgs.length - 1]
-          setConversations((prev) =>
-            prev.map((c) =>
-              c.id === partnerId
-                ? { ...c, lastMessage: { content: latest.content, created_at: latest.created_at, sender_id: latest.sender_id } }
-                : c
+      // --- Poll messages ---
+      if (convo && convo.id === partnerId) {
+        try {
+          const { data } = await supabase
+            .from('messages')
+            .select('id, sender_id, receiver_id, content, created_at')
+            .or(
+              `and(sender_id.eq.${currentMyId},receiver_id.eq.${partnerId}),` +
+              `and(sender_id.eq.${partnerId},receiver_id.eq.${currentMyId})`
             )
-          )
-        }
-      } catch (_) {}
+            .order('created_at', { ascending: true })
+
+          if (data) {
+            const existingIds = new Set(messagesRef.current.map((m) => m.id))
+            const newMsgs = data.filter((m) => !existingIds.has(m.id))
+            if (newMsgs.length > 0) {
+              setMessages((prev) => [...prev, ...newMsgs])
+              const latest = newMsgs[newMsgs.length - 1]
+              setConversations((prev) =>
+                prev.map((c) =>
+                  c.id === partnerId
+                    ? { ...c, lastMessage: { content: latest.content, created_at: latest.created_at, sender_id: latest.sender_id } }
+                    : c
+                )
+              )
+            }
+          }
+        } catch (_) {}
+
+        // --- Poll match status for active convo ---
+        try {
+          const freshMatch = await fetchMatchStatus(partnerId)
+          const prev = matchByPartnerRef.current[partnerId]
+
+          // If I was waiting (user1, pending) and partner just accepted → set my is_active=false
+          if (prev?.iAmUser1 && prev?.status === 'pending' && freshMatch?.status === 'confirmed') {
+            await supabase.from('profiles').update({ is_active: false }).eq('id', currentMyId)
+          }
+
+          setMatchByPartner((prevMap) => ({ ...prevMap, [partnerId]: freshMatch }))
+        } catch (_) {}
+      }
+
+      // --- Poll for incoming requests (any partner sent me a pending request) ---
+      if (!incomingRequestRef.current) {
+        try {
+          const { data: incoming } = await supabase
+            .from('matches')
+            .select('id, user1_id')
+            .eq('user2_id', currentMyId)
+            .eq('status', 'pending')
+            .limit(1)
+            .maybeSingle()
+
+          if (incoming) {
+            const partner = conversationsRef.current.find((c) => c.id === incoming.user1_id)
+            if (partner) {
+              setIncomingRequest({
+                matchId: incoming.id,
+                partnerId: incoming.user1_id,
+                partnerName: partner.name,
+              })
+            }
+          }
+        } catch (_) {}
+      }
     }, 3000)
   }
 
@@ -171,7 +240,6 @@ export default function Messages() {
     setMessages([])
     messagesRef.current = []
     setMessagesLoading(true)
-    setConfirmSuccess(false)
 
     const currentMyId = myIdRef.current
 
@@ -191,6 +259,12 @@ export default function Messages() {
     } finally {
       setMessagesLoading(false)
     }
+
+    // Load current match status for this partner
+    try {
+      const matchState = await fetchMatchStatus(partner.id)
+      setMatchByPartner((prev) => ({ ...prev, [partner.id]: matchState }))
+    } catch (_) {}
 
     const channel = supabase
       .channel(`messages-${currentMyId}`)
@@ -225,16 +299,11 @@ export default function Messages() {
     try {
       const { data, error: sendError } = await supabase
         .from('messages')
-        .insert({
-          sender_id: myId,
-          receiver_id: activeConvo.id,
-          content,
-        })
+        .insert({ sender_id: myId, receiver_id: activeConvo.id, content })
         .select('id, sender_id, receiver_id, content, created_at')
         .single()
       if (sendError) throw sendError
       setMessages((prev) => [...prev, data])
-
       setConversations((prev) =>
         prev.map((c) =>
           c.id === activeConvo.id
@@ -249,21 +318,41 @@ export default function Messages() {
     }
   }
 
-  async function handleConfirm() {
+  // Clicked "Confirm Roommate" button
+  async function handleConfirmClick() {
+    if (!activeConvo || !myId) return
+    const match = await fetchMatchStatus(activeConvo.id)
+    setMatchByPartner((prev) => ({ ...prev, [activeConvo.id]: match }))
+
+    if (!match) {
+      // No existing match → open send-request dialog
+      setConfirmDialogOpen(true)
+      return
+    }
+    if (match.status === 'confirmed') return
+    if (match.status === 'pending' && match.iAmUser1) return // already waiting
+    if (match.status === 'pending' && !match.iAmUser1) {
+      // They already sent a request to me → show accept/decline popup
+      setIncomingRequest({ matchId: match.id, partnerId: activeConvo.id, partnerName: activeConvo.name })
+    }
+  }
+
+  // Confirmed in dialog → insert pending match row
+  async function handleSendRequest() {
     if (!activeConvo || !myId) return
     setConfirmLoading(true)
     try {
-      await supabase.from('matches').insert({
-        user1_id: myId,
-        user2_id: activeConvo.id,
-      })
-      await supabase
-        .from('profiles')
-        .update({ is_active: false })
-        .eq('id', myId)
-      setConfirmedIds((prev) => new Set([...prev, activeConvo.id]))
+      const { data, error: insertError } = await supabase
+        .from('matches')
+        .insert({ user1_id: myId, user2_id: activeConvo.id, status: 'pending' })
+        .select('id')
+        .single()
+      if (insertError) throw insertError
+      setMatchByPartner((prev) => ({
+        ...prev,
+        [activeConvo.id]: { id: data.id, status: 'pending', iAmUser1: true },
+      }))
       setConfirmDialogOpen(false)
-      setConfirmSuccess(true)
     } catch (_) {
       setConfirmDialogOpen(false)
     } finally {
@@ -271,10 +360,50 @@ export default function Messages() {
     }
   }
 
+  // Accept incoming roommate request
+  async function handleAccept() {
+    if (!incomingRequest) return
+    setConfirmLoading(true)
+    try {
+      const { error: updateError } = await supabase
+        .from('matches')
+        .update({ status: 'confirmed' })
+        .eq('id', incomingRequest.matchId)
+      if (updateError) throw updateError
+
+      // Set my own profile inactive
+      await supabase.from('profiles').update({ is_active: false }).eq('id', myId)
+
+      setMatchByPartner((prev) => ({
+        ...prev,
+        [incomingRequest.partnerId]: { id: incomingRequest.matchId, status: 'confirmed', iAmUser1: false },
+      }))
+      setIncomingRequest(null)
+    } catch (_) {
+      setIncomingRequest(null)
+    } finally {
+      setConfirmLoading(false)
+    }
+  }
+
+  // Decline incoming roommate request
+  async function handleDecline() {
+    if (!incomingRequest) return
+    setConfirmLoading(true)
+    try {
+      await supabase.from('matches').delete().eq('id', incomingRequest.matchId)
+      setMatchByPartner((prev) => ({ ...prev, [incomingRequest.partnerId]: null }))
+      setIncomingRequest(null)
+    } catch (_) {
+      setIncomingRequest(null)
+    } finally {
+      setConfirmLoading(false)
+    }
+  }
+
   function formatTime(ts) {
     if (!ts) return ''
-    const d = new Date(ts)
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   }
 
   if (loading) {
@@ -293,10 +422,11 @@ export default function Messages() {
     )
   }
 
-  const isConfirmed = activeConvo && confirmedIds.has(activeConvo.id)
+  const activeMatch = activeConvo ? (matchByPartner[activeConvo.id] ?? null) : null
+  const isWaiting = activeMatch?.status === 'pending' && activeMatch?.iAmUser1 === true
+  const isConfirmed = activeMatch?.status === 'confirmed'
   const bothLookingForRoom =
-    myProfileType === 'looking_for_room' &&
-    activeConvo?.profile_type === 'looking_for_room'
+    myProfileType === 'looking_for_room' && activeConvo?.profile_type === 'looking_for_room'
 
   return (
     <div className="h-screen flex flex-col bg-gray-50">
@@ -367,20 +497,26 @@ export default function Messages() {
                 </div>
 
                 <button
-                  onClick={() => !isConfirmed && setConfirmDialogOpen(true)}
-                  disabled={isConfirmed}
-                  className={`shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg transition-colors ${
+                  onClick={handleConfirmClick}
+                  disabled={isWaiting || isConfirmed}
+                  className={`shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap ${
                     isConfirmed
                       ? 'bg-green-50 text-green-700 border border-green-200 cursor-default'
+                      : isWaiting
+                      ? 'bg-amber-50 text-amber-700 border border-amber-200 cursor-default'
                       : 'bg-gray-900 text-white hover:bg-gray-700'
                   }`}
                 >
-                  {isConfirmed ? '✓ Confirmed' : 'Confirm Roommate'}
+                  {isConfirmed
+                    ? '✓ Confirmed'
+                    : isWaiting
+                    ? `⏳ Waiting for ${activeConvo.name}...`
+                    : 'Confirm Roommate'}
                 </button>
               </div>
 
-              {/* Success banner */}
-              {confirmSuccess && (
+              {/* Confirmed success banner */}
+              {isConfirmed && (
                 <div className="px-4 py-3 bg-green-50 border-b border-green-100">
                   <p className="text-sm font-medium text-green-800">
                     Roommate confirmed! Go to Myriad reception together to request your shared room.
@@ -398,17 +534,12 @@ export default function Messages() {
                 {messagesLoading ? (
                   <p className="text-xs text-gray-400 text-center">Loading messages...</p>
                 ) : messages.length === 0 ? (
-                  <p className="text-xs text-gray-400 text-center">
-                    No messages yet. Say hello!
-                  </p>
+                  <p className="text-xs text-gray-400 text-center">No messages yet. Say hello!</p>
                 ) : (
                   messages.map((msg) => {
                     const isMe = msg.sender_id === myIdRef.current
                     return (
-                      <div
-                        key={msg.id}
-                        className={`flex w-full ${isMe ? 'justify-end' : 'justify-start'}`}
-                      >
+                      <div key={msg.id} className={`flex w-full ${isMe ? 'justify-end' : 'justify-start'}`}>
                         <div className={`flex flex-col gap-1 max-w-[72%] ${isMe ? 'items-end' : 'items-start'}`}>
                           <div className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed break-words ${
                             isMe
@@ -426,7 +557,7 @@ export default function Messages() {
                 <div ref={bottomRef} />
               </div>
 
-              {/* Input */}
+              {/* Message input */}
               <form
                 onSubmit={handleSend}
                 className="px-4 py-3 border-t border-gray-200 bg-white flex gap-2"
@@ -452,15 +583,15 @@ export default function Messages() {
         </div>
       </div>
 
-      {/* Confirm dialog */}
+      {/* Send request dialog */}
       {confirmDialogOpen && activeConvo && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4">
           <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-xl">
             <h2 className="text-base font-semibold text-gray-900 mb-2">
-              Confirm {activeConvo.name} as your roommate?
+              Send roommate request to {activeConvo.name}?
             </h2>
             <p className="text-sm text-gray-500 mb-6 leading-relaxed">
-              You'll both be removed from browse once they confirm too.
+              They'll get a notification to accept or decline. You'll both be removed from browse once they accept.
             </p>
             <div className="flex gap-3">
               <button
@@ -471,11 +602,42 @@ export default function Messages() {
                 Cancel
               </button>
               <button
-                onClick={handleConfirm}
+                onClick={handleSendRequest}
                 disabled={confirmLoading}
                 className="flex-1 py-2.5 rounded-xl text-sm font-medium bg-gray-900 text-white hover:bg-gray-700 transition-colors disabled:opacity-50"
               >
-                {confirmLoading ? 'Confirming...' : 'Yes, confirm'}
+                {confirmLoading ? 'Sending...' : 'Send Request'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Incoming request popup */}
+      {incomingRequest && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4">
+          <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-xl">
+            <div className="text-2xl mb-3 text-center">🏠</div>
+            <h2 className="text-base font-semibold text-gray-900 mb-2 text-center">
+              {incomingRequest.partnerName} wants to confirm you as their roommate!
+            </h2>
+            <p className="text-sm text-gray-500 mb-6 leading-relaxed text-center">
+              Accept to confirm the match. You'll both be removed from browse.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={handleDecline}
+                disabled={confirmLoading}
+                className="flex-1 py-2.5 rounded-xl text-sm font-medium border border-red-200 text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50"
+              >
+                Decline ✗
+              </button>
+              <button
+                onClick={handleAccept}
+                disabled={confirmLoading}
+                className="flex-1 py-2.5 rounded-xl text-sm font-medium bg-gray-900 text-white hover:bg-gray-700 transition-colors disabled:opacity-50"
+              >
+                {confirmLoading ? 'Accepting...' : 'Accept ✓'}
               </button>
             </div>
           </div>
