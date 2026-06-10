@@ -5,6 +5,7 @@ export default function Messages() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [myId, setMyId] = useState(null)
+  const [myProfileType, setMyProfileType] = useState(null)
   const myIdRef = useRef(null)
   const [conversations, setConversations] = useState([])
   const [activeConvo, setActiveConvo] = useState(null)
@@ -13,6 +14,10 @@ export default function Messages() {
   const [messagesLoading, setMessagesLoading] = useState(false)
   const [newMessage, setNewMessage] = useState('')
   const [sending, setSending] = useState(false)
+  const [confirmedIds, setConfirmedIds] = useState(new Set())
+  const [confirmDialogOpen, setConfirmDialogOpen] = useState(false)
+  const [confirmLoading, setConfirmLoading] = useState(false)
+  const [confirmSuccess, setConfirmSuccess] = useState(false)
   const bottomRef = useRef(null)
   const channelRef = useRef(null)
   const pollIntervalRef = useRef(null)
@@ -40,6 +45,13 @@ export default function Messages() {
       if (!user) throw new Error('You must be logged in to view messages.')
       setMyId(user.id)
       myIdRef.current = user.id
+
+      const { data: myProfile } = await supabase
+        .from('profiles')
+        .select('profile_type')
+        .eq('id', user.id)
+        .single()
+      if (myProfile) setMyProfileType(myProfile.profile_type)
 
       const { data: sentInterests, error: sentError } = await supabase
         .from('interests')
@@ -70,7 +82,7 @@ export default function Messages() {
 
       const { data: profiles, error: profilesError } = await supabase
         .from('profiles')
-        .select('id, name, major, year')
+        .select('id, name, major, year, profile_type')
         .in('id', mutualIds)
       if (profilesError) throw profilesError
 
@@ -159,6 +171,7 @@ export default function Messages() {
     setMessages([])
     messagesRef.current = []
     setMessagesLoading(true)
+    setConfirmSuccess(false)
 
     const currentMyId = myIdRef.current
 
@@ -179,7 +192,6 @@ export default function Messages() {
       setMessagesLoading(false)
     }
 
-    // Realtime subscription (works if REPLICA IDENTITY FULL is set on messages table)
     const channel = supabase
       .channel(`messages-${currentMyId}`)
       .on(
@@ -200,7 +212,6 @@ export default function Messages() {
       .subscribe()
     channelRef.current = channel
 
-    // Polling fallback — catches messages if realtime doesn't fire
     startPolling(partner.id)
   }
 
@@ -238,6 +249,28 @@ export default function Messages() {
     }
   }
 
+  async function handleConfirm() {
+    if (!activeConvo || !myId) return
+    setConfirmLoading(true)
+    try {
+      await supabase.from('matches').insert({
+        user1_id: myId,
+        user2_id: activeConvo.id,
+      })
+      await supabase
+        .from('profiles')
+        .update({ is_active: false })
+        .eq('id', myId)
+      setConfirmedIds((prev) => new Set([...prev, activeConvo.id]))
+      setConfirmDialogOpen(false)
+      setConfirmSuccess(true)
+    } catch (_) {
+      setConfirmDialogOpen(false)
+    } finally {
+      setConfirmLoading(false)
+    }
+  }
+
   function formatTime(ts) {
     if (!ts) return ''
     const d = new Date(ts)
@@ -259,6 +292,11 @@ export default function Messages() {
       </div>
     )
   }
+
+  const isConfirmed = activeConvo && confirmedIds.has(activeConvo.id)
+  const bothLookingForRoom =
+    myProfileType === 'looking_for_room' &&
+    activeConvo?.profile_type === 'looking_for_room'
 
   return (
     <div className="h-screen flex flex-col bg-gray-50">
@@ -310,22 +348,50 @@ export default function Messages() {
           ) : (
             <>
               {/* Chat header */}
-              <div className="px-4 py-3.5 border-b border-gray-200 bg-white flex items-center gap-3">
+              <div className="px-4 py-3 border-b border-gray-200 bg-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    onClick={() => setActiveConvo(null)}
+                    className="sm:hidden text-gray-400 hover:text-gray-600 text-sm shrink-0"
+                  >
+                    ←
+                  </button>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-gray-900 truncate">{activeConvo.name}</p>
+                    {(activeConvo.major || activeConvo.year) && (
+                      <p className="text-xs text-gray-400 truncate">
+                        {[activeConvo.major, activeConvo.year].filter(Boolean).join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
                 <button
-                  onClick={() => setActiveConvo(null)}
-                  className="sm:hidden text-gray-400 hover:text-gray-600 text-sm"
+                  onClick={() => !isConfirmed && setConfirmDialogOpen(true)}
+                  disabled={isConfirmed}
+                  className={`shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg transition-colors ${
+                    isConfirmed
+                      ? 'bg-green-50 text-green-700 border border-green-200 cursor-default'
+                      : 'bg-gray-900 text-white hover:bg-gray-700'
+                  }`}
                 >
-                  ←
+                  {isConfirmed ? '✓ Confirmed' : 'Confirm Roommate'}
                 </button>
-                <div>
-                  <p className="text-sm font-semibold text-gray-900">{activeConvo.name}</p>
-                  {(activeConvo.major || activeConvo.year) && (
-                    <p className="text-xs text-gray-400">
-                      {[activeConvo.major, activeConvo.year].filter(Boolean).join(' · ')}
+              </div>
+
+              {/* Success banner */}
+              {confirmSuccess && (
+                <div className="px-4 py-3 bg-green-50 border-b border-green-100">
+                  <p className="text-sm font-medium text-green-800">
+                    Roommate confirmed! Go to Myriad reception together to request your shared room.
+                  </p>
+                  {bothLookingForRoom && (
+                    <p className="text-xs text-green-700 mt-0.5">
+                      You can request a shared room assignment together.
                     </p>
                   )}
                 </div>
-              </div>
+              )}
 
               {/* Messages */}
               <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
@@ -385,6 +451,36 @@ export default function Messages() {
           )}
         </div>
       </div>
+
+      {/* Confirm dialog */}
+      {confirmDialogOpen && activeConvo && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4">
+          <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-xl">
+            <h2 className="text-base font-semibold text-gray-900 mb-2">
+              Confirm {activeConvo.name} as your roommate?
+            </h2>
+            <p className="text-sm text-gray-500 mb-6 leading-relaxed">
+              You'll both be removed from browse once they confirm too.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setConfirmDialogOpen(false)}
+                disabled={confirmLoading}
+                className="flex-1 py-2.5 rounded-xl text-sm font-medium border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirm}
+                disabled={confirmLoading}
+                className="flex-1 py-2.5 rounded-xl text-sm font-medium bg-gray-900 text-white hover:bg-gray-700 transition-colors disabled:opacity-50"
+              >
+                {confirmLoading ? 'Confirming...' : 'Yes, confirm'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
