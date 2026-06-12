@@ -289,7 +289,7 @@ export default function Messages() {
   const bothLookingForRoom = myProfileType === 'looking_for_room' && activeConvo?.profile_type === 'looking_for_room'
 
   return (
-    <div className="flex flex-col bg-[#1C1C1E]" style={{ height: 'calc(100vh - 64px)' }}>
+    <div className="flex flex-col bg-[#1C1C1E] h-screen pb-16">
       <div className="flex flex-1 overflow-hidden max-w-5xl mx-auto w-full">
 
         {/* Sidebar */}
