@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import supabase from '../lib/supabase'
+import BottomNav from '../components/BottomNav'
 
 export default function Messages() {
   const [loading, setLoading] = useState(true)
@@ -288,7 +289,7 @@ export default function Messages() {
   const bothLookingForRoom = myProfileType === 'looking_for_room' && activeConvo?.profile_type === 'looking_for_room'
 
   return (
-    <div className="h-screen flex flex-col bg-[#1C1C1E]">
+    <div className="flex flex-col bg-[#1C1C1E]" style={{ height: 'calc(100vh - 64px)' }}>
       <div className="flex flex-1 overflow-hidden max-w-5xl mx-auto w-full">
 
         {/* Sidebar */}
@@ -522,6 +523,7 @@ export default function Messages() {
           </div>
         </div>
       )}
+      <BottomNav />
     </div>
   )
 }

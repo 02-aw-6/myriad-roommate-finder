@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import supabase from '../lib/supabase'
+import BottomNav from '../components/BottomNav'
 
 const INTERESTS = [
   'Padel', 'Football', 'Basketball', 'Cricket', 'Gym', 'Gaming',
@@ -110,7 +111,7 @@ export default function MyProfile() {
   }
 
   return (
-    <div className="min-h-screen bg-[#1C1C1E] px-4 py-8">
+    <div className="min-h-screen bg-[#1C1C1E] px-4 py-8 pb-24">
       <div className="max-w-lg mx-auto">
 
         {/* Header */}
@@ -238,6 +239,7 @@ export default function MyProfile() {
           </div>
         </form>
       </div>
+      <BottomNav />
     </div>
   )
 }

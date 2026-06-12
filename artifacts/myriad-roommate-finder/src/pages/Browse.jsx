@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import supabase from '../lib/supabase'
 import { calculateCompatibility, getMatchLabel } from '../lib/compatibility'
+import BottomNav from '../components/BottomNav'
 
 export default function Browse() {
   const navigate = useNavigate()
@@ -11,8 +12,28 @@ export default function Browse() {
   const [hasMatch, setHasMatch] = useState(false)
   const [interestedIds, setInterestedIds] = useState(new Set())
 
+  // Issue 1: interest sent banner
+  const [interestBanner, setInterestBanner] = useState(null)
+  const bannerTimerRef = useRef(null)
+
+  // Issue 2: mutual interest popup
+  const [mutualPopup, setMutualPopup] = useState(null)
+  const mutualNotifiedRef = useRef(new Set())
+  const myIdRef = useRef(null)
+  const profilesRef = useRef([])
+  const hasMatchRef = useRef(false)
+  const pollIntervalRef = useRef(null)
+
+  useEffect(() => { profilesRef.current = profiles }, [profiles])
+  useEffect(() => { hasMatchRef.current = hasMatch }, [hasMatch])
+
   useEffect(() => {
     loadProfiles()
+    pollIntervalRef.current = setInterval(pollMutuals, 3000)
+    return () => {
+      clearInterval(pollIntervalRef.current)
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current)
+    }
   }, [])
 
   async function loadProfiles() {
@@ -22,6 +43,7 @@ export default function Browse() {
       const { data: { user }, error: userError } = await supabase.auth.getUser()
       if (userError) throw userError
       if (!user) throw new Error('You must be logged in to browse.')
+      myIdRef.current = user.id
 
       const { data: myProfile, error: myProfileError } = await supabase
         .from('profiles')
@@ -94,6 +116,38 @@ export default function Browse() {
     }
   }
 
+  async function pollMutuals() {
+    const myId = myIdRef.current
+    if (!myId || hasMatchRef.current) return
+    try {
+      const { data: sentInterests } = await supabase
+        .from('interests')
+        .select('receiver_id')
+        .eq('sender_id', myId)
+      if (!sentInterests?.length) return
+
+      const sentToIds = sentInterests.map((r) => r.receiver_id)
+
+      const { data: theyLikeMe } = await supabase
+        .from('interests')
+        .select('sender_id')
+        .eq('receiver_id', myId)
+        .in('sender_id', sentToIds)
+      if (!theyLikeMe?.length) return
+
+      for (const m of theyLikeMe) {
+        if (!mutualNotifiedRef.current.has(m.sender_id)) {
+          mutualNotifiedRef.current.add(m.sender_id)
+          const profile = profilesRef.current.find((p) => p.id === m.sender_id)
+          if (profile) {
+            setMutualPopup({ id: m.sender_id, name: profile.name })
+            return
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
   async function handleInterested(e, profileId) {
     e.stopPropagation()
     if (interestedIds.has(profileId)) return
@@ -105,6 +159,11 @@ export default function Browse() {
         receiver_id: profileId,
       })
       setInterestedIds((prev) => new Set([...prev, profileId]))
+
+      const profile = profiles.find((p) => p.id === profileId)
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current)
+      setInterestBanner({ name: profile?.name || '' })
+      bannerTimerRef.current = setTimeout(() => setInterestBanner(null), 4000)
     } catch (_) {}
   }
 
@@ -149,11 +208,11 @@ export default function Browse() {
   }
 
   return (
-    <div className="min-h-screen bg-[#1C1C1E] px-4 py-8">
+    <div className="min-h-screen bg-[#1C1C1E] px-4 py-8 pb-24">
       <div className="max-w-2xl mx-auto">
 
         {/* Header */}
-        <div className="flex items-center justify-between mb-6 animate-fade-in">
+        <div className="flex items-center justify-between mb-4 animate-fade-in">
           <div>
             <h1 className="text-2xl font-bold text-white">Find a roommate</h1>
             {!hasMatch && (
@@ -169,6 +228,22 @@ export default function Browse() {
             Log out
           </button>
         </div>
+
+        {/* Issue 1: Interest sent banner */}
+        {interestBanner && (
+          <div className="animate-slide-up mb-4 bg-[#2C2C2E] border border-[#4ade80]/30 rounded-2xl px-4 py-3 flex items-start justify-between gap-3">
+            <p className="text-sm text-white leading-snug">
+              Interest sent to <span className="font-bold">{interestBanner.name}</span>.{' '}
+              <span className="text-[#8E8E93]">If they're interested too, you'll be able to chat.</span>
+            </p>
+            <button
+              onClick={() => { clearTimeout(bannerTimerRef.current); setInterestBanner(null) }}
+              className="text-[#8E8E93] hover:text-white shrink-0 text-lg leading-none mt-0.5 transition-colors"
+            >
+              ×
+            </button>
+          </div>
+        )}
 
         {/* Confirmed match banner */}
         {hasMatch ? (
@@ -261,7 +336,7 @@ export default function Browse() {
                           : 'bg-[#C0392B] hover:bg-[#a93226] text-white'
                       }`}
                     >
-                      {alreadyInterested ? '✓ Interested' : 'Interested'}
+                      {alreadyInterested ? 'Interest sent ✓' : 'Interested'}
                     </button>
                   </div>
                 </div>
@@ -270,6 +345,39 @@ export default function Browse() {
           </div>
         )}
       </div>
+
+      {/* Issue 2: Mutual interest popup */}
+      {mutualPopup && (
+        <div className="fixed inset-0 bg-black/75 flex items-center justify-center z-50 px-4 animate-fade-in-fast">
+          <div
+            className="bg-[#2C2C2E] rounded-3xl p-8 max-w-sm w-full text-center animate-scale-in"
+            style={{ border: '1.5px solid #C0392B', boxShadow: '0 0 40px rgba(192,57,43,0.25)' }}
+          >
+            <div className="text-5xl mb-4">🔥</div>
+            <h2 className="text-xl font-bold text-white mb-2 leading-snug">
+              You and <span className="text-[#C0392B]">{mutualPopup.name}</span> are both interested!
+            </h2>
+            <p className="text-[#8E8E93] text-sm mb-7 leading-relaxed">
+              You can now message each other. Start a conversation and find out if you're a good fit!
+            </p>
+            <button
+              onClick={() => { setMutualPopup(null); navigate('/messages') }}
+              className="btn-press w-full bg-[#C0392B] hover:bg-[#a93226] text-white font-bold py-4 rounded-2xl text-sm transition-colors mb-2"
+            >
+              Start chatting →
+            </button>
+            <button
+              onClick={() => setMutualPopup(null)}
+              className="btn-press w-full text-[#8E8E93] hover:text-white text-sm py-2 transition-colors"
+            >
+              Maybe later
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Issue 3: Bottom nav */}
+      <BottomNav />
     </div>
   )
 }
