@@ -22,9 +22,14 @@ function ProtectedRoute({ children }) {
   const [status, setStatus] = useState('loading')
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setStatus(session ? 'authenticated' : 'unauthenticated')
-    })
+    async function check() {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) { setStatus('unauthenticated'); return }
+      const { error } = await supabase.auth.getUser()
+      if (error) { await supabase.auth.signOut(); setStatus('unauthenticated'); return }
+      setStatus('authenticated')
+    }
+    check()
   }, [])
 
   if (status === 'loading') return <LoadingScreen />
