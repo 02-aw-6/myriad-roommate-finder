@@ -73,7 +73,7 @@ export default function Browse() {
 
       let query = supabase
         .from('profiles')
-        .select('id, name, major, year, profile_type, gender')
+        .select('id, name, university, major, year, nationality, profile_type, gender')
         .eq('is_active', true)
         .eq('gender', myProfile.gender)
         .neq('id', user.id)
@@ -284,9 +284,12 @@ export default function Browse() {
                           {profile.profile_type === 'has_room' ? 'Has a room' : 'Looking'}
                         </span>
                       </div>
-                      {(profile.major || profile.year) && (
-                        <p className="text-sm text-[#8E8E93]">
-                          {[profile.major, profile.year].filter(Boolean).join(' · ')}
+                      {profile.university && (
+                        <p className="text-sm text-white/80 mb-0.5">{profile.university}</p>
+                      )}
+                      {[profile.major, profile.year, profile.nationality].some(Boolean) && (
+                        <p className="text-xs text-[#8E8E93]">
+                          {[profile.major, profile.year, profile.nationality].filter(Boolean).join(' · ')}
                         </p>
                       )}
                     </div>

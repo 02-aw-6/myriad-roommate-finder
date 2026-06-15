@@ -259,7 +259,7 @@ export default function Profile() {
             </div>
 
             <div className="space-y-4">
-              {compatibility.breakdown.map((item) => (
+              {compatibility.breakdown.filter((item) => item.myValue != null && item.theirValue != null).map((item) => (
                 <div key={item.category} className="flex items-start gap-3">
                   <div className="mt-0.5 w-5 shrink-0 text-center">
                     <BreakdownIcon match={item.match} />
