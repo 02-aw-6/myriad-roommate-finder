@@ -60,6 +60,7 @@ Strictly maintain this structure. Never create files outside it without asking.
 | profile_type | text | 'has_room' or 'looking_for_room' |
 | gender | text | 'male' or 'female' |
 | nationality | text | Country name — nullable, selected from dropdown |
+| university | text | University name — nullable |
 | year | text | 'Year 1' / 'Year 2' / 'Year 3' / 'Year 4' — nullable |
 | major | text | Course / degree — nullable |
 | bio | text | About me as a roommate (looking_for_room only) — nullable |
@@ -86,6 +87,8 @@ Only created by users with profile_type = 'has_room'.
 | study_location | text | 'in_room' / 'study_room' / 'both' |
 | sharing_attitude | text | 'totally_fine' / 'small_things_only' / 'prefer_separate' |
 | interests | text[] | Array of selected interest tags |
+| food_choice | text | 'vegetarian' / 'non_vegetarian' |
+| smoking | text | 'yes' / 'outside_only' / 'no' |
 
 ### messages
 | Column | Type | Notes |
@@ -143,6 +146,7 @@ Two storage buckets must exist in Supabase Storage:
 5. Nationality (dropdown — list of countries)
 6. Year of study (Year 1 / Year 2 / Year 3 / Year 4)
 7. Major (text input)
+8. University (text input — required)
 8. Profile photo upload (optional but encouraged)
 9. Complete questionnaire (6 questions)
 10. If has_room: add floor number and room photos (optional)
@@ -157,12 +161,14 @@ Lives in src/lib/compatibility.js. Never inline scoring logic in components.
 ### Weights
 | Category | Weight |
 |---|---|
-| sleep_schedule | 25% |
-| cleanliness | 20% |
-| interests | 20% |
-| social_personality | 15% |
+| sleep_schedule | 20% |
+| cleanliness | 15% |
+| interests | 15% |
+| social_personality | 10% |
 | study_location | 10% |
 | sharing_attitude | 10% |
+| smoking | 15% |
+| food_choice | 5% |
 
 ### Scoring Rules
 - MCQ (Q1-Q5): exact match = full points, 1 apart = half, 2+ apart = 0
@@ -170,6 +176,8 @@ Lives in src/lib/compatibility.js. Never inline scoring logic in components.
 - Final score = weighted sum as percentage (0-100)
 
 ### Answer Order
+- food_choice: ['vegetarian', 'non_vegetarian']
+- smoking: ['no', 'outside_only', 'yes']
 - sleep_schedule: ['before_midnight', 'midnight_2am', 'after_2am', 'no_schedule']
 - cleanliness: ['daily', 'every_few_days', 'when_bad']
 - social_personality: ['introvert', 'in_between', 'extrovert']

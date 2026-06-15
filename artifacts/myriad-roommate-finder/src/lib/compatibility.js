@@ -4,24 +4,33 @@ const MCQ_ORDERS = {
   social_personality: ['introvert', 'in_between', 'extrovert'],
   study_location: ['in_room', 'both', 'study_room'],
   sharing_attitude: ['totally_fine', 'small_things_only', 'prefer_separate'],
+  smoking: ['no', 'outside_only', 'yes'],
+  food_choice: ['vegetarian', 'non_vegetarian'],
 }
 
+// Keys where only exact match scores — no half points for distance-1
+const EXACT_ONLY_KEYS = new Set(['food_choice'])
+
 const WEIGHTS = {
-  sleep_schedule: 25,
-  cleanliness: 20,
-  interests: 20,
-  social_personality: 15,
+  sleep_schedule: 20,
+  cleanliness: 15,
+  smoking: 15,
+  interests: 15,
+  social_personality: 10,
   study_location: 10,
   sharing_attitude: 10,
+  food_choice: 5,
 }
 
 const CATEGORY_LABELS = {
   sleep_schedule: 'Sleep schedule',
   cleanliness: 'Cleanliness',
+  smoking: 'Smoking',
   interests: 'Interests',
   social_personality: 'Social personality',
   study_location: 'Study location',
   sharing_attitude: 'Sharing attitude',
+  food_choice: 'Food preference',
 }
 
 function scoreMCQ(key, myValue, theirValue) {
@@ -34,7 +43,7 @@ function scoreMCQ(key, myValue, theirValue) {
   const distance = Math.abs(myIndex - theirIndex)
 
   if (distance === 0) return { points: WEIGHTS[key], match: 'full' }
-  if (distance === 1) return { points: WEIGHTS[key] / 2, match: 'half' }
+  if (distance === 1 && !EXACT_ONLY_KEYS.has(key)) return { points: WEIGHTS[key] / 2, match: 'half' }
   return { points: 0, match: 'none' }
 }
 
@@ -52,7 +61,15 @@ export function calculateCompatibility(myAnswers, theirAnswers) {
   const breakdown = []
   let totalPoints = 0
 
-  const MCQ_KEYS = ['sleep_schedule', 'cleanliness', 'social_personality', 'study_location', 'sharing_attitude']
+  const MCQ_KEYS = [
+    'sleep_schedule',
+    'cleanliness',
+    'social_personality',
+    'study_location',
+    'sharing_attitude',
+    'smoking',
+    'food_choice',
+  ]
 
   for (const key of MCQ_KEYS) {
     const { points, match } = scoreMCQ(key, myAnswers[key], theirAnswers[key])
@@ -101,6 +118,8 @@ const personA = {
   social_personality: 'introvert',
   study_location: 'in_room',
   sharing_attitude: 'totally_fine',
+  smoking: 'no',
+  food_choice: 'vegetarian',
   interests: ['Gym', 'Gaming', 'Music', 'Cooking'],
 }
 
@@ -110,6 +129,8 @@ const personB = {
   social_personality: 'in_between',
   study_location: 'both',
   sharing_attitude: 'totally_fine',
+  smoking: 'no',
+  food_choice: 'non_vegetarian',
   interests: ['Gym', 'Gaming', 'Football'],
 }
 
