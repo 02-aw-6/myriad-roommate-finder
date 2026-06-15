@@ -1,0 +1,46 @@
+Read CONTEXT.md before doing anything.
+
+Install these two packages first before making any code changes:
+- react-select
+- countries-list
+
+Then update src/pages/SignUp.jsx:
+
+1. Replace the nationality dropdown with a react-select 
+   autocomplete component using the countries-list package 
+   for all world countries sorted alphabetically.
+
+2. Replace the university dropdown with a react-select 
+   autocomplete component using this full list of Dubai 
+   universities (sorted alphabetically, "Other" at bottom):
+
+Al Dar University College, Al Falah University, Al Ghurair University,
+American College of Dubai, American University in Dubai,
+American University in the Emirates, Amity University Dubai,
+Birla Institute of Technology & Science Pilani Dubai,
+British University in Dubai, Canadian University of Dubai,
+Dubai Medical College for Girls, Dubai School of Government,
+Emirates Academy of Hospitality Management, Emirates Aviation University,
+Hamdan Bin Mohammed e-University, Heriot-Watt University Dubai,
+Hult International Business School, IIM Indore Dubai,
+Institute of Management Technology Dubai, Islamic Arabic Studies College Dubai,
+Jumeira University, London Business School Dubai,
+Manipal University Dubai, Middlesex University Dubai,
+MODUL University Dubai, Murdoch University Dubai,
+Rochester Institute of Technology Dubai, S P Jain School of Global Management,
+SAE Institute Dubai, Shaheed Zulfikar Ali Bhutto Institute of Science and Technology,
+Skyline University College, Synergy University Dubai,
+University of Atlanta Dubai, University of Dubai,
+University of Modern Sciences, University of Strathclyde Business School Dubai,
+University of Wollongong in Dubai, Zayed University, Other
+
+3. Style BOTH react-select components to match the dark theme:
+   - Control background: #2C2C2E
+   - Border: #3A3A3C
+   - Text: #FFFFFF
+   - Option hover/selected: #C0392B (crimson)
+   - Menu background: #2C2C2E
+   - Placeholder text: #8E8E93
+
+4. Keep all other existing functionality exactly as is.
+   Only edit SignUp.jsx.

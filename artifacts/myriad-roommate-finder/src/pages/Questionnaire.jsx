@@ -49,6 +49,23 @@ const QUESTIONS = [
       { label: 'I prefer to keep my stuff separate', value: 'prefer_separate' },
     ],
   },
+  {
+    key: 'food_choice',
+    text: 'What is your food preference?',
+    options: [
+      { label: 'Vegetarian', value: 'vegetarian' },
+      { label: 'Non-vegetarian', value: 'non_vegetarian' },
+    ],
+  },
+  {
+    key: 'smoking',
+    text: 'Do you smoke?',
+    options: [
+      { label: 'No', value: 'no' },
+      { label: 'Outside only', value: 'outside_only' },
+      { label: 'Yes', value: 'yes' },
+    ],
+  },
 ]
 
 const INTERESTS = [
@@ -57,7 +74,7 @@ const INTERESTS = [
   'Anime', 'Art/Design', 'Tech/Coding', 'Trading', 'Reading', 'Photography', 'Fashion',
 ]
 
-const TOTAL = 6
+const TOTAL = 8
 
 export default function Questionnaire() {
   const navigate = useNavigate()
@@ -68,9 +85,27 @@ export default function Questionnaire() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
+  // Step mapping:
+  // 0–4  → QUESTIONS[0–4]  (Q1–Q5)
+  // 5    → interests        (Q6)
+  // 6    → QUESTIONS[5]    (Q7 food_choice)
+  // 7    → QUESTIONS[6]    (Q8 smoking — triggers submit on selection)
+  const isInterestsStep = step === 5
+  const currentQuestion = !isInterestsStep
+    ? QUESTIONS[step <= 4 ? step : step - 1]
+    : null
+
+  const progress = step + 1
+  const progressPct = (progress / TOTAL) * 100
+
   function handleMCQ(key, value) {
-    setAnswers((prev) => ({ ...prev, [key]: value }))
-    setTimeout(() => setStep((s) => s + 1), 150)
+    const updated = { ...answers, [key]: value }
+    setAnswers(updated)
+    if (step === TOTAL - 1) {
+      setTimeout(() => submitAnswers(updated), 150)
+    } else {
+      setTimeout(() => setStep((s) => s + 1), 150)
+    }
   }
 
   function toggleInterest(tag) {
@@ -79,7 +114,7 @@ export default function Questionnaire() {
     )
   }
 
-  async function handleSubmit() {
+  async function submitAnswers(finalAnswers) {
     setError('')
     setLoading(true)
     try {
@@ -89,12 +124,14 @@ export default function Questionnaire() {
 
       const { error: insertError } = await supabase.from('questionnaire_answers').insert({
         user_id: user.id,
-        sleep_schedule: answers.sleep_schedule,
-        cleanliness: answers.cleanliness,
-        social_personality: answers.social_personality,
-        study_location: answers.study_location,
-        sharing_attitude: answers.sharing_attitude,
+        sleep_schedule: finalAnswers.sleep_schedule,
+        cleanliness: finalAnswers.cleanliness,
+        social_personality: finalAnswers.social_personality,
+        study_location: finalAnswers.study_location,
+        sharing_attitude: finalAnswers.sharing_attitude,
         interests: selectedInterests,
+        food_choice: finalAnswers.food_choice,
+        smoking: finalAnswers.smoking,
       })
 
       if (insertError) throw insertError
@@ -107,86 +144,104 @@ export default function Questionnaire() {
     }
   }
 
-  const isInterestsStep = step === 5
-  const currentQuestion = !isInterestsStep ? QUESTIONS[step] : null
-  const progress = step + 1
-
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-      <div className="w-full max-w-lg bg-white rounded-2xl shadow-sm border border-gray-200 p-8">
+    <div className="min-h-screen bg-[#1C1C1E] flex flex-col items-center justify-center px-4 py-10">
+      <div className="w-full max-w-lg animate-scale-in">
 
-        <div className="mb-6">
-          <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-2">
-            Question {progress} of {TOTAL}
-          </p>
-          <div className="w-full bg-gray-100 rounded-full h-1.5">
+        {/* Progress header */}
+        <div className="mb-8">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-semibold text-[#8E8E93] uppercase tracking-widest">
+              Question {progress} of {TOTAL}
+            </span>
+            <span className="text-xs font-bold text-[#C0392B]">
+              {Math.round(progressPct)}%
+            </span>
+          </div>
+          <div className="w-full bg-[#2C2C2E] rounded-full h-1.5 overflow-hidden">
             <div
-              className="bg-gray-900 h-1.5 rounded-full transition-all duration-300"
-              style={{ width: `${(progress / TOTAL) * 100}%` }}
+              className="h-full rounded-full bg-[#C0392B] transition-all duration-500 ease-out"
+              style={{ width: `${progressPct}%` }}
             />
           </div>
         </div>
 
+        {/* Global error (shown after failed submit from last MCQ step) */}
+        {error && !isInterestsStep && (
+          <div className="bg-[#C0392B]/10 border border-[#C0392B]/30 rounded-xl px-4 py-3 mb-6">
+            <p className="text-sm text-[#C0392B]">{error}</p>
+          </div>
+        )}
+
+        {/* MCQ Step (Q1–Q5, Q7–Q8) */}
         {!isInterestsStep && currentQuestion && (
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900 mb-5">
+          <div key={step} className="animate-slide-up">
+            <h2 className="text-2xl font-bold text-white mb-8 leading-snug">
               {currentQuestion.text}
             </h2>
             <div className="space-y-3">
-              {currentQuestion.options.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => handleMCQ(currentQuestion.key, opt.value)}
-                  className={`w-full text-left px-4 py-3 rounded-xl border text-sm transition-colors ${
-                    answers[currentQuestion.key] === opt.value
-                      ? 'bg-gray-900 text-white border-gray-900'
-                      : 'bg-white text-gray-700 border-gray-200 hover:border-gray-400'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+              {currentQuestion.options.map((opt) => {
+                const selected = answers[currentQuestion.key] === opt.value
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleMCQ(currentQuestion.key, opt.value)}
+                    className={`btn-press w-full text-left px-5 py-4 rounded-2xl border text-sm font-medium transition-all ${
+                      selected
+                        ? 'bg-[#C0392B] text-white border-[#C0392B]'
+                        : 'bg-[#2C2C2E] text-white border-[#3A3A3C] hover:border-[#8E8E93]'
+                    } disabled:opacity-60 disabled:cursor-not-allowed`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
             </div>
           </div>
         )}
 
+        {/* Interests Step (Q6) */}
         {isInterestsStep && (
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900 mb-2">
+          <div className="animate-slide-up">
+            <h2 className="text-2xl font-bold text-white mb-2">
               What are your interests?
             </h2>
-            <p className="text-sm text-gray-500 mb-5">Select all that apply.</p>
-            <div className="flex flex-wrap gap-2 mb-6">
-              {INTERESTS.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => toggleInterest(tag)}
-                  className={`px-3 py-1.5 rounded-full text-sm border transition-colors ${
-                    selectedInterests.includes(tag)
-                      ? 'bg-gray-900 text-white border-gray-900'
-                      : 'bg-white text-gray-600 border-gray-200 hover:border-gray-400'
-                  }`}
-                >
-                  {tag}
-                </button>
-              ))}
+            <p className="text-[#8E8E93] text-sm mb-7">Select all that apply.</p>
+
+            <div className="flex flex-wrap gap-2 mb-8">
+              {INTERESTS.map((tag) => {
+                const active = selectedInterests.includes(tag)
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => toggleInterest(tag)}
+                    className={`btn-press px-4 py-2 rounded-xl text-sm font-medium border transition-all ${
+                      active
+                        ? 'bg-[#C0392B] text-white border-[#C0392B]'
+                        : 'bg-[#2C2C2E] text-[#8E8E93] border-[#3A3A3C] hover:border-[#8E8E93] hover:text-white'
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                )
+              })}
             </div>
 
             {error && (
-              <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-4">
-                {error}
-              </p>
+              <div className="bg-[#C0392B]/10 border border-[#C0392B]/30 rounded-xl px-4 py-3 mb-4">
+                <p className="text-sm text-[#C0392B]">{error}</p>
+              </div>
             )}
 
             <button
               type="button"
-              onClick={handleSubmit}
-              disabled={loading}
-              className="w-full bg-gray-900 text-white py-2.5 rounded-lg text-sm font-medium hover:bg-gray-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              onClick={() => setStep(6)}
+              className="btn-press w-full bg-[#C0392B] hover:bg-[#a93226] text-white py-4 rounded-2xl text-sm font-bold transition-colors"
             >
-              {loading ? 'Saving...' : 'Done'}
+              Next →
             </button>
           </div>
         )}

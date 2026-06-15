@@ -26,6 +26,8 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.108.0",
-    "react-router-dom": "^7.17.0"
+    "countries-list": "^3.3.0",
+    "react-router-dom": "^7.17.0",
+    "react-select": "^5.10.2"
   }
 }
