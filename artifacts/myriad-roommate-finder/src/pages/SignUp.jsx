@@ -1,14 +1,104 @@
 import { useState, useRef } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
+import Select from 'react-select'
+import { countries } from 'countries-list'
 import supabase from '../lib/supabase'
 
-const NATIONALITIES = [
-  'Pakistan', 'India', 'UAE', 'UK', 'USA', 'Egypt', 'Nigeria',
-  'Jordan', 'Lebanon', 'Saudi Arabia', 'Bangladesh', 'Philippines',
-  'Sri Lanka', 'Nepal', 'Other',
+const EMOJI_REGEX = /[\u{1F300}-\u{1FFFF}]|[\u{2600}-\u{26FF}]|[\u{2700}-\u{27BF}]/u
+
+const COUNTRY_OPTIONS = [
+  ...Object.values(countries)
+    .map((c) => c.name)
+    .sort((a, b) => a.localeCompare(b))
+    .map((n) => ({ value: n, label: n })),
+  { value: 'Other', label: 'Other' },
 ]
 
-const EMOJI_REGEX = /[\u{1F300}-\u{1FFFF}]|[\u{2600}-\u{26FF}]|[\u{2700}-\u{27BF}]/u
+const UNIVERSITY_LIST = [
+  'American University in Dubai',
+  'American University in the Emirates',
+  'Amity University Dubai',
+  'BITS Pilani Dubai',
+  'British University in Dubai',
+  'Canadian University Dubai',
+  'City University of London Dubai',
+  'Curtin University Dubai',
+  'Emirates Aviation University',
+  'Heriot-Watt University Dubai',
+  'Higher Colleges of Technology Dubai',
+  'Hult International Business School Dubai',
+  'Institute of Management Technology Dubai',
+  'London Business School Dubai',
+  'Manipal University Dubai',
+  'Michigan State University Dubai',
+  'Middlesex University Dubai',
+  'Mohammed Bin Rashid University',
+  'Murdoch University Dubai',
+  'Rochester Institute of Technology Dubai',
+  'SP Jain School of Global Management Dubai',
+  'University of Birmingham Dubai',
+  'University of Bradford Dubai',
+  'University of Dubai',
+  'University of Wollongong in Dubai',
+  'Zayed University Dubai',
+  'Other',
+]
+
+const UNIVERSITY_OPTIONS = UNIVERSITY_LIST.map((u) => ({ value: u, label: u }))
+
+const selectStyles = {
+  control: (base, state) => ({
+    ...base,
+    backgroundColor: '#2C2C2E',
+    borderColor: state.isFocused ? '#C0392B' : '#3A3A3C',
+    borderRadius: '0.75rem',
+    boxShadow: 'none',
+    minHeight: '46px',
+    fontSize: '0.875rem',
+    cursor: 'text',
+    '&:hover': { borderColor: '#C0392B' },
+  }),
+  menu: (base) => ({
+    ...base,
+    backgroundColor: '#2C2C2E',
+    border: '1px solid #3A3A3C',
+    borderRadius: '0.75rem',
+    overflow: 'hidden',
+    zIndex: 50,
+  }),
+  menuList: (base) => ({
+    ...base,
+    padding: 0,
+    maxHeight: '200px',
+  }),
+  option: (base, state) => ({
+    ...base,
+    backgroundColor: state.isSelected ? '#C0392B' : state.isFocused ? '#3A3A3C' : '#2C2C2E',
+    color: '#FFFFFF',
+    fontSize: '0.875rem',
+    cursor: 'pointer',
+    '&:active': { backgroundColor: '#C0392B' },
+  }),
+  singleValue: (base) => ({ ...base, color: '#FFFFFF' }),
+  placeholder: (base) => ({ ...base, color: '#8E8E93' }),
+  input: (base) => ({ ...base, color: '#FFFFFF' }),
+  indicatorSeparator: () => ({ display: 'none' }),
+  dropdownIndicator: (base) => ({
+    ...base,
+    color: '#8E8E93',
+    '&:hover': { color: '#8E8E93' },
+  }),
+  clearIndicator: (base) => ({
+    ...base,
+    color: '#8E8E93',
+    '&:hover': { color: '#FFFFFF' },
+  }),
+  noOptionsMessage: (base) => ({
+    ...base,
+    color: '#8E8E93',
+    fontSize: '0.875rem',
+  }),
+}
 
 export default function SignUp() {
   const navigate = useNavigate()
@@ -19,8 +109,8 @@ export default function SignUp() {
   const [password, setPassword] = useState('')
   const [gender, setGender] = useState('')
   const [profileType, setProfileType] = useState('')
-  const [university, setUniversity] = useState('')
-  const [nationality, setNationality] = useState('')
+  const [university, setUniversity] = useState(null)
+  const [nationality, setNationality] = useState(null)
   const [year, setYear] = useState('')
   const [major, setMajor] = useState('')
   const [avatarFile, setAvatarFile] = useState(null)
@@ -52,8 +142,8 @@ export default function SignUp() {
       setError('Please select your profile type.')
       return
     }
-    if (!university.trim()) {
-      setError('Please enter your university.')
+    if (!university) {
+      setError('Please select your university.')
       return
     }
 
@@ -90,8 +180,8 @@ export default function SignUp() {
         email,
         gender,
         profile_type: profileType,
-        university: university.trim(),
-        nationality: nationality || null,
+        university: university.value,
+        nationality: nationality?.value || null,
         year: year || null,
         major: major.trim() || null,
         avatar_url: avatarUrl,
@@ -248,36 +338,27 @@ export default function SignUp() {
             {/* University */}
             <div>
               <label className={labelClass}>University <span className="text-[#C0392B]">*</span></label>
-              <input
-                type="text"
-                required
+              <Select
+                options={UNIVERSITY_OPTIONS}
                 value={university}
-                onChange={(e) => setUniversity(e.target.value)}
-                placeholder="e.g. University of Sharjah"
-                className={inputClass}
+                onChange={setUniversity}
+                placeholder="Search your university…"
+                styles={selectStyles}
+                isClearable
               />
             </div>
 
             {/* Nationality */}
             <div>
               <label className={labelClass}>Nationality</label>
-              <div className="relative">
-                <select
-                  value={nationality}
-                  onChange={(e) => setNationality(e.target.value)}
-                  className={`${selectClass} ${!nationality ? 'text-[#8E8E93]' : 'text-white'}`}
-                >
-                  <option value="" disabled>Select nationality</option>
-                  {NATIONALITIES.map((n) => (
-                    <option key={n} value={n} className="bg-[#2C2C2E] text-white">{n}</option>
-                  ))}
-                </select>
-                <div className="pointer-events-none absolute inset-y-0 right-3 flex items-center">
-                  <svg className="w-4 h-4 text-[#8E8E93]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                  </svg>
-                </div>
-              </div>
+              <Select
+                options={COUNTRY_OPTIONS}
+                value={nationality}
+                onChange={setNationality}
+                placeholder="Search your country…"
+                styles={selectStyles}
+                isClearable
+              />
             </div>
 
             {/* Year of study */}
